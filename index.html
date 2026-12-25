@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>내 취향 명함 · 한국판 Noplace</title>
+  <!-- Open Graph (인스타/X 링크 공유 시 미리보기) -->
+  <meta property="og:title" content="지금 내 상태 보러 와 👋" />
+  <meta property="og:description" content="취향 태그, 오늘의 한줄 상태, 그리고 방명록" />
+  <meta property="og:type" content="website" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Supabase JS -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- 카드 이미지 저장용 html2canvas -->
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+
+  <!-- 폰트 (고딕, 둥근체, 픽셀체) -->
+  <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    @font-face {
+      font-family: 'DungGeunMo';
+      src: url('https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.2/DungGeunMo.woff') format('woff');
+      font-weight: normal; font-style: normal;
+    }
+    .font-sans-kr { font-family: 'Noto Sans KR', sans-serif; }
+    .font-rounded { font-family: 'Gowun Dodum', sans-serif; }
+    .font-pixel { font-family: 'DungGeunMo', monospace; }
+
+    /* 부드러운 스크롤바 */
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.15); border-radius: 999px; }
+  </style>
+</head>
+<body class="bg-[#f3f4f6] text-gray-900 min-h-screen flex justify-center font-sans-kr transition-colors duration-300" id="pageBody">
+
+  <main class="w-full max-w-[420px] min-h-screen flex flex-col pb-24 px-4 pt-5 relative">
+
+    <!-- 상단 바: 데모 배지 & 내 상태 수정 토글 -->
+    <header class="flex items-center justify-between mb-4">
+      <div class="flex items-center gap-2">
+        <span class="font-black text-sm tracking-tight bg-black text-white px-2.5 py-1 rounded-full">MOODCARD</span>
+        <span id="modeBadge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">데모 모드</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="toggleEditBtn" onclick="toggleEditPanel()" class="text-xs font-bold px-3 py-1.5 rounded-full bg-white/90 border border-gray-200 shadow-sm hover:bg-gray-50 active:scale-95 transition">
+          ✏️ 내 상태·꾸미기
+        </button>
+      </div>
+    </header>
+
+    <!-- [캡처 영역] 인스타 스토리 저장용 메인 프로필 카드 -->
+    <section id="captureCard" class="rounded-3xl p-5 shadow-md border transition-all duration-300" style="background-color: #ffffff; border-color: #e5e7eb;">
+      <!-- 상단 아이디 / 업데이트 시간 -->
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h1 id="displayNickname" class="text-2xl font-black tracking-tight">로딩중...</h1>
+          <p id="displayUsername" class="text-xs opacity-60 font-medium">@loading</p>
+        </div>
+        <span id="statusTime" class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-black/5">방금 전</span>
+      </div>
+
+      <!-- [생존 장치 1] 현재 한줄 상태 배너 -->
+      <div id="statusBanner" class="rounded-2xl p-3.5 mb-4 flex items-center gap-3 border" style="background-color: rgba(255,77,141,0.08); border-color: rgba(255,77,141,0.2);">
+        <span id="displayMood" class="text-2xl shrink-0">🙂</span>
+        <div class="min-w-0">
+          <p class="text-[10px] font-bold uppercase tracking-wider opacity-60">NOW STATUS</p>
+          <p id="displayStatus" class="text-sm font-bold leading-snug break-words">상태를 불러오는 중...</p>
+        </div>
+      </div>
+
+      <!-- 취향·관심사 태그 -->
+      <div id="tagsContainer" class="flex flex-wrap gap-1.5 mb-1"></div>
+
+      <!-- 이미지 저장 시 하단에 은은하게 찍히는 워터마크 -->
+      <div class="mt-4 pt-2 border-t border-black/5 flex items-center justify-between text-[10px] opacity-40">
+        <span>moodcard.app</span>
+        <span id="cardDateStamp"></span>
+      </div>
+    </section>
+
+    <!-- [관리 패널] 3초 상태 변경 & 프로필 꾸미기 (토글) -->
+    <section id="editPanel" class="hidden mt-4 bg-white rounded-3xl p-4 shadow-md border border-gray-200 space-y-4">
+      <!-- ① 3초 생존 신고 -->
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-extrabold">⚡ 3초 상태 변경 (아카이브 자동 저장)</h2>
+        </div>
+        <div class="flex gap-1.5 mb-2 flex-wrap" id="moodPicker">
+          <!-- JS로 렌더링 -->
+        </div>
+        <div class="flex gap-2">
+          <input id="statusInput" type="text" maxlength="100" placeholder="지금 뭐 하고 있어? (한 줄)"
+            class="flex-1 text-sm px-3 py-2 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-pink-400" />
+          <button onclick="updateStatus()" class="px-4 py-2 rounded-xl bg-black text-white text-xs font-bold shrink-0 hover:opacity-90 active:scale-95 transition">
+            업데이트
+          </button>
+        </div>
+      </div>
+
+      <hr class="border-gray-100" />
+
+      <!-- ② 프로필 & 테마 꾸미기 -->
+      <div class="space-y-3">
+        <h2 class="text-sm font-extrabold">🎨 프로필 & 테마 꾸미기</h2>
+        <div class="grid grid-cols-2 gap-2">
+          <input id="nicknameInput" type="text" maxlength="20" placeholder="닉네임"
+            class="text-xs px-3 py-2 rounded-xl border border-gray-200 focus:outline-none" />
+          <input id="usernameInput" type="text" maxlength="20" placeholder="영문 아이디"
+            class="text-xs px-3 py-2 rounded-xl border border-gray-200 focus:outline-none" />
+        </div>
+        <input id="tagsInput" type="text" placeholder="취향 태그 (쉼표로 구분: #ENFP, #라면, #개발)"
+          class="w-full text-xs px-3 py-2 rounded-xl border border-gray-200 focus:outline-none" />
+
+        <!-- 테마 프리셋 -->
+        <div>
+          <p class="text-[11px] font-bold text-gray-500 mb-1.5">배경 프리셋</p>
+          <div class="flex gap-2 flex-wrap" id="themePicker">
+            <!-- JS로 렌더링 -->
+          </div>
+        </div>
+
+        <!-- 폰트 선택 -->
+        <div>
+          <p class="text-[11px] font-bold text-gray-500 mb-1.5">폰트</p>
+          <div class="flex gap-2">
+            <button onclick="selectFont('sans')" class="font-btn text-xs px-3 py-1.5 rounded-lg border font-sans-kr" data-font="sans">깔끔고딕</button>
+            <button onclick="selectFont('rounded')" class="font-btn text-xs px-3 py-1.5 rounded-lg border font-rounded" data-font="rounded">둥근감성</button>
+            <button onclick="selectFont('pixel')" class="font-btn text-xs px-3 py-1.5 rounded-lg border font-pixel" data-font="pixel">Y2K픽셀</button>
+          </div>
+        </div>
+
+        <button onclick="saveProfileStyle()" class="w-full py-2.5 rounded-xl bg-gray-900 text-white text-xs font-bold hover:opacity-90 active:scale-[0.99] transition">
+          프로필·테마 저장하기
+        </button>
+      </div>
+    </section>
+
+    <!-- [생존 장치 2 & 4] 탭 전환: 방명록 | 날짜별 기록 -->
+    <div class="mt-5 flex bg-black/5 p-1 rounded-2xl">
+      <button id="tabGuestbook" onclick="switchTab('guestbook')" class="flex-1 py-2 text-xs font-bold rounded-xl bg-white shadow-sm transition">
+        💌 방명록 · 스티커 <span id="guestbookCount" class="ml-1 opacity-60">0</span>
+      </button>
+      <button id="tabArchive" onclick="switchTab('archive')" class="flex-1 py-2 text-xs font-bold rounded-xl opacity-60 transition">
+        📅 날짜별 기록 <span id="archiveCount" class="ml-1 opacity-60">0</span>
+      </button>
+    </div>
+
+    <!-- 탭 1: 방명록 & 스티커 -->
+    <section id="guestbookView" class="mt-4 space-y-3">
+      <!-- 방명록 작성 폼 (비로그인 허용) -->
+      <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-gray-200 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <input id="gbAuthor" type="text" maxlength="20" placeholder="닉네임 (비로그인 가능)"
+            class="flex-1 text-xs px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-pink-300" />
+          <div class="flex gap-1" id="stickerPicker">
+            <!-- JS로 렌더링 -->
+          </div>
+        </div>
+        <div class="flex gap-2">
+          <input id="gbMessage" type="text" maxlength="150" placeholder="한 줄 방명록이나 스티커를 남겨줘!"
+            class="flex-1 text-xs px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-pink-300" />
+          <button onclick="addGuestbook()" class="px-4 py-2 rounded-xl text-white text-xs font-bold shrink-0 active:scale-95 transition" id="gbSubmitBtn" style="background-color: #ff4d8d;">
+            남기기
+          </button>
+        </div>
+      </div>
+
+      <!-- 방명록 리스트 -->
+      <div id="guestbookList" class="space-y-2.5"></div>
+    </section>
+
+    <!-- 탭 2: 날짜별 상태 기록 아카이브 -->
+    <section id="archiveView" class="hidden mt-4 space-y-2">
+      <div id="archiveList" class="space-y-2"></div>
+    </section>
+
+  </main>
+
+  <!-- [생존 장치 3] 하단 고정 바이럴 바 (인스타·X 링크 & 이미지 저장) -->
+  <nav class="fixed bottom-0 left-0 right-0 flex justify-center bg-white/85 backdrop-blur-md border-t border-gray-200 px-4 py-3 z-50">
+    <div class="w-full max-w-[420px] flex gap-2">
+      <button onclick="copyProfileLink()" class="flex-1 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-xs font-bold transition active:scale-95">
+        🔗 링크 복사
+      </button>
+      <button onclick="saveCardImage()" class="flex-1 py-2.5 rounded-xl bg-black text-white text-xs font-bold transition active:scale-95">
+        📸 카드 저장 (스토리용)
+      </button>
+    </div>
+  </nav>
+
+  <!-- 토스트 알림 -->
+  <div id="toast" class="fixed top-6 left-1/2 -translate-x-1/2 bg-black/85 text-white text-xs font-semibold px-4 py-2 rounded-full opacity-0 pointer-events-none transition-opacity duration-300 z-50">
+    알림
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. Supabase 설정 (본인 프로젝트 URL과 Anon Key를 넣으면 실제 DB와 연결됩니다)
+    //    비워두면 브라우저 localStorage 기반 '데모 모드'로 즉시 작동합니다.
+    // =========================================================================
+    const SUPABASE_URL = "https://tbdumbnporknbhlsgsjy.supabase.co";       // 예: "https://xxxxx.supabase.co"
+    const SUPABASE_ANON_KEY = "sb_publishable_L7apvNiH9B2BE_BVbtepQA_PVxBlp5s";  // 예: "eyJhbGciOi..."
+
+    const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+    const supabaseClient = isSupabaseConfigured
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+      : null;
+
+    // URL 파라미터 (?u=아이디) 확인
+    const urlParams = new URLSearchParams(window.location.search);
+    const targetUsername = urlParams.get('u') || 'junwoong';
+
+    // 선택 옵션
+    const MOODS = ['🔥', '🫠', '🍫', '💢', '☁️', '🎵', '🙂'];
+    const STICKERS = ['👋', '💖', '✨', '🍀', '👍'];
+    const THEMES = {
+      default: { name: '클린화이트', bg: '#f3f4f6', card: '#ffffff', accent: '#ff4d8d', border: '#e5e7eb', text: '#111827' },
+      y2k_pink: { name: 'Y2K핑크', bg: '#ffe4ef', card: '#fff5f9', accent: '#ff2e7a', border: '#ffb8d4', text: '#3b0720' },
+      mint: { name: '레트로민트', bg: '#e3f9f3', card: '#ffffff', accent: '#0d9488', border: '#99f6e4', text: '#064e3b' },
+      pixel_dark: { name: '다크모드', bg: '#0f172a', card: '#1e293b', accent: '#38bdf8', border: '#334155', text: '#f8fafc' },
+      butter: { name: '버터옐로', bg: '#fef9c3', card: '#fffdf0', accent: '#d97706', border: '#fde047', text: '#422006' }
+    };
+
+    // 로컬 데모 초기 데이터
+    const DEMO_KEY = 'moodcard_demo_v1';
+    function getDefaultDemoData() {
+      return {
+        profile: {
+          id: 'demo-user-1',
+          username: targetUsername,
+          nickname: '준웅',
+          current_mood: '🔥',
+          current_status: '한국판 Noplace 프로토타입 직접 만들어보는 중!',
+          status_updated_at: new Date().toISOString(),
+          tags: ['#ENFP', '#사이드프로젝트', '#신상수집', '#아아'],
+          theme_preset: 'y2k_pink',
+          bg_color: THEMES.y2k_pink.bg,
+          card_color: THEMES.y2k_pink.card,
+          accent_color: THEMES.y2k_pink.accent,
+          font_style: 'sans'
+        },
+        logs: [
+          { id: 2, mood_emoji: '🔥', status_text: '한국판 Noplace 프로토타입 직접 만들어보는 중!', created_at: new Date().toISOString() },
+          { id: 1, mood_emoji: '🍫', status_text: '당 떨어져서 초코 간식 하나 까먹음', created_at: new Date(Date.now() - 86400000).toISOString() }
+        ],
+        guestbook: [
+          { id: 1, author_name: '지나가던친구', message: '오 이거 디자인 깔끔하다! 인스타 링크에 바로 걸어도 될듯?', sticker: '✨', likes_count: 3, created_at: new Date(Date.now() - 3600000).toISOString() },
+          { id: 2, author_name: '익명', message: '오늘도 화이팅입니다 👋', sticker: '🍀', likes_count: 1, created_at: new Date(Date.now() - 7200000).toISOString() }
+        ]
+      };
+    }
+
+    // 현재 앱 상태
+    let state = {
+      profile: null,
+      logs: [],
+      guestbook: [],
+      selectedMood: '🔥',
+      selectedSticker: '👋',
+      selectedTheme: 'y2k_pink',
+      selectedFont: 'sans'
+    };
+
+    // 유틸: 토스트 알림
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.opacity = '1';
+      setTimeout(() => { el.style.opacity = '0'; }, 2000);
+    }
+
+    // 유틸: 상대 시간 표시
+    function timeAgo(isoString) {
+      const diff = Math.floor((Date.now() - new Date(isoString).getTime()) / 1000);
+      if (diff < 60) return '방금 전';
+      if (diff < 3600) return `${Math.floor(diff / 60)}분 전`;
+      if (diff < 86400) return `${Math.floor(diff / 3600)}시간 전`;
+      return `${Math.floor(diff / 86400)}일 전`;
+    }
+
+    // 유틸: 날짜 포맷
+    function formatDate(isoString) {
+      const d = new Date(isoString);
+      return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    // XSS 방지
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    // 초기화
+    async function init() {
+      const badge = document.getElementById('modeBadge');
+      if (isSupabaseConfigured) {
+        badge.textContent = 'Supabase 연결됨';
+        badge.className = 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200';
+      }
+
+      document.getElementById('cardDateStamp').textContent = formatDate(new Date().toISOString());
+      renderPickers();
+      await loadData();
+    }
+
+    // 선택 버튼(기분, 스티커, 테마) 렌더링
+    function renderPickers() {
+      document.getElementById('moodPicker').innerHTML = MOODS.map(m => `
+        <button onclick="selectMood('${m}')" data-mood="${m}"
+          class="mood-btn w-9 h-9 rounded-xl border text-lg flex items-center justify-center transition hover:scale-105">${m}</button>
+      `).join('');
+
+      document.getElementById('stickerPicker').innerHTML = STICKERS.map(s => `
+        <button onclick="selectSticker('${s}')" data-sticker="${s}"
+          class="sticker-btn w-7 h-7 rounded-lg border text-sm flex items-center justify-center transition">${s}</button>
+      `).join('');
+
+      document.getElementById('themePicker').innerHTML = Object.entries(THEMES).map(([key, t]) => `
+        <button onclick="selectTheme('${key}')" data-theme="${key}"
+          class="theme-btn text-[11px] font-bold px-2.5 py-1.5 rounded-xl border flex items-center gap-1.5 transition"
+          style="background:${t.card}; border-color:${t.border}; color:${t.text};">
+          <span class="w-2.5 h-2.5 rounded-full" style="background:${t.accent};"></span>${t.name}
+        </button>
+      `).join('');
+    }
+
+    // 데이터 불러오기 (Supabase 또는 데모 localStorage)
+    async function loadData() {
+      if (isSupabaseConfigured) {
+        const { data: profile, error } = await supabaseClient
+          .from('profiles')
+          .select('*')
+          .eq('username', targetUsername)
+          .single();
+
+        if (error || !profile) {
+          showToast('등록되지 않은 아이디라 데모 화면을 띄웠어요.');
+          loadDemoData();
+        } else {
+          state.profile = profile;
+          const [{ data: logs }, { data: guestbook }] = await Promise.all([
+            supabaseClient.from('status_logs').select('*').eq('profile_id', profile.id).order('created_at', { ascending: false }),
+            supabaseClient.from('guestbook_entries').select('*').eq('profile_id', profile.id).order('created_at', { ascending: false })
+          ]);
+          state.logs = logs || [];
+          state.guestbook = guestbook || [];
+        }
+      } else {
+        loadDemoData();
+      }
+
+      state.selectedMood = state.profile.current_mood || '🙂';
+      state.selectedTheme = state.profile.theme_preset || 'default';
+      state.selectedFont = state.profile.font_style || 'sans';
+      renderAll();
+    }
+
+    function loadDemoData() {
+      const saved = localStorage.getItem(DEMO_KEY);
+      const demo = saved ? JSON.parse(saved) : getDefaultDemoData();
+      state.profile = demo.profile;
+      state.logs = demo.logs;
+      state.guestbook = demo.guestbook;
+      if (!saved) localStorage.setItem(DEMO_KEY, JSON.stringify(demo));
+    }
+
+    function saveDemoData() {
+      localStorage.setItem(DEMO_KEY, JSON.stringify({
+        profile: state.profile,
+        logs: state.logs,
+        guestbook: state.guestbook
+      }));
+    }
+
+    // 전체 화면 렌더링
+    function renderAll() {
+      const p = state.profile;
+      const theme = THEMES[p.theme_preset] || THEMES.default;
+
+      // 폰트 적용
+      const body = document.getElementById('pageBody');
+      body.classList.remove('font-sans-kr', 'font-rounded', 'font-pixel');
+      body.classList.add(p.font_style === 'rounded' ? 'font-rounded' : p.font_style === 'pixel' ? 'font-pixel' : 'font-sans-kr');
+
+      // 배경/카드 테마 적용
+      body.style.backgroundColor = theme.bg;
+      const card = document.getElementById('captureCard');
+      card.style.backgroundColor = theme.card;
+      card.style.borderColor = theme.border;
+      card.style.color = theme.text;
+
+      document.getElementById('statusBanner').style.backgroundColor = `${theme.accent}18`;
+      document.getElementById('statusBanner').style.borderColor = `${theme.accent}40`;
+      document.getElementById('gbSubmitBtn').style.backgroundColor = theme.accent;
+
+      // 텍스트 적용
+      document.getElementById('displayNickname').textContent = p.nickname;
+      document.getElementById('displayUsername').textContent = `@${p.username}`;
+      document.getElementById('displayMood').textContent = p.current_mood;
+      document.getElementById('displayStatus').textContent = p.current_status || '아직 상태가 없어요.';
+      document.getElementById('statusTime').textContent = timeAgo(p.status_updated_at);
+
+      // 태그 렌더링
+      document.getElementById('tagsContainer').innerHTML = (p.tags || []).map(tag => `
+        <span class="text-xs font-bold px-2.5 py-1 rounded-full" style="background:${theme.accent}22; color:${theme.text};">
+          ${escapeHtml(tag)}
+        </span>
+      `).join('');
+
+      // 편집 폼 값 세팅
+      document.getElementById('nicknameInput').value = p.nickname;
+      document.getElementById('usernameInput').value = p.username;
+      document.getElementById('tagsInput').value = (p.tags || []).join(', ');
+      highlightSelections();
+
+      // 방명록 & 아카이브 렌더링
+      renderGuestbook();
+      renderArchive();
+    }
+
+    function highlightSelections() {
+      document.querySelectorAll('.mood-btn').forEach(btn => {
+        const active = btn.dataset.mood === state.selectedMood;
+        btn.className = `mood-btn w-9 h-9 rounded-xl border text-lg flex items-center justify-center transition ${active ? 'border-black bg-black/10 scale-110' : 'border-gray-200'}`;
+      });
+      document.querySelectorAll('.sticker-btn').forEach(btn => {
+        const active = btn.dataset.sticker === state.selectedSticker;
+        btn.className = `sticker-btn w-7 h-7 rounded-lg border text-sm flex items-center justify-center transition ${active ? 'border-black bg-black/10 scale-110' : 'border-gray-200 bg-gray-50'}`;
+      });
+      document.querySelectorAll('.font-btn').forEach(btn => {
+        const active = btn.dataset.font === state.selectedFont;
+        btn.classList.toggle('ring-2', active);
+        btn.classList.toggle('ring-black', active);
+      });
+    }
+
+    function renderGuestbook() {
+      document.getElementById('guestbookCount').textContent = state.guestbook.length;
+      const list = document.getElementById('guestbookList');
+      if (state.guestbook.length === 0) {
+        list.innerHTML = `<div class="text-center text-xs opacity-50 py-8 bg-white/60 rounded-2xl border border-dashed border-gray-300">첫 번째 방명록의 주인공이 되어줘! 👋</div>`;
+        return;
+      }
+      list.innerHTML = state.guestbook.map(item => `
+        <article class="bg-white rounded-2xl p-3.5 shadow-sm border border-gray-200 flex gap-3 items-start">
+          <div class="w-9 h-9 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center text-xl shrink-0">
+            ${escapeHtml(item.sticker || '👋')}
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-2 mb-0.5">
+              <span class="text-xs font-extrabold truncate">${escapeHtml(item.author_name)}</span>
+              <span class="text-[10px] text-gray-400 shrink-0">${timeAgo(item.created_at)}</span>
+            </div>
+            <p class="text-xs text-gray-700 leading-relaxed break-words">${escapeHtml(item.message)}</p>
+            <div class="mt-2 flex items-center justify-between">
+              <button onclick="likeGuestbook(${item.id})" class="text-[11px] font-semibold text-gray-500 hover:text-pink-500 transition">
+                ♥ ${item.likes_count || 0}
+              </button>
+              <button onclick="deleteGuestbook(${item.id})" class="text-[10px] text-gray-300 hover:text-red-500 transition">삭제</button>
+            </div>
+          </div>
+        </article>
+      `).join('');
+    }
+
+    function renderArchive() {
+      document.getElementById('archiveCount').textContent = state.logs.length;
+      const list = document.getElementById('archiveList');
+      if (state.logs.length === 0) {
+        list.innerHTML = `<div class="text-center text-xs opacity-50 py-8 bg-white/60 rounded-2xl border border-dashed border-gray-300">아직 쌓인 기록이 없어요.</div>`;
+        return;
+      }
+      list.innerHTML = state.logs.map(log => `
+        <div class="bg-white rounded-2xl px-4 py-3 shadow-sm border border-gray-200 flex items-center gap-3">
+          <span class="text-xl shrink-0">${escapeHtml(log.mood_emoji)}</span>
+          <div class="flex-1 min-w-0">
+            <p class="text-xs font-bold text-gray-800 break-words">${escapeHtml(log.status_text)}</p>
+            <p class="text-[10px] text-gray-400 mt-0.5">${formatDate(log.created_at)} · ${timeAgo(log.created_at)}</p>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // 선택 핸들러
+    function selectMood(m) { state.selectedMood = m; highlightSelections(); }
+    function selectSticker(s) { state.selectedSticker = s; highlightSelections(); }
+    function selectTheme(t) { state.selectedTheme = t; state.profile.theme_preset = t; renderAll(); }
+    function selectFont(f) { state.selectedFont = f; state.profile.font_style = f; renderAll(); }
+
+    function toggleEditPanel() {
+      document.getElementById('editPanel').classList.toggle('hidden');
+    }
+
+    function switchTab(tab) {
+      const isGb = tab === 'guestbook';
+      document.getElementById('guestbookView').classList.toggle('hidden', !isGb);
+      document.getElementById('archiveView').classList.toggle('hidden', isGb);
+
+      document.getElementById('tabGuestbook').className = isGb
+        ? 'flex-1 py-2 text-xs font-bold rounded-xl bg-white shadow-sm transition'
+        : 'flex-1 py-2 text-xs font-bold rounded-xl opacity-60 transition';
+      document.getElementById('tabArchive').className = !isGb
+        ? 'flex-1 py-2 text-xs font-bold rounded-xl bg-white shadow-sm transition'
+        : 'flex-1 py-2 text-xs font-bold rounded-xl opacity-60 transition';
+    }
+
+    // [생존 장치 1 & 4] 3초 상태 업데이트 -> 프로필 + 아카이브 동시 저장
+    async function updateStatus() {
+      const text = document.getElementById('statusInput').value.trim();
+      if (!text) return showToast('한 줄 상태를 입력해 주세요!');
+
+      const now = new Date().toISOString();
+      state.profile.current_mood = state.selectedMood;
+      state.profile.current_status = text;
+      state.profile.status_updated_at = now;
+
+      const newLog = { id: Date.now(), mood_emoji: state.selectedMood, status_text: text, created_at: now };
+
+      if (isSupabaseConfigured) {
+        await supabaseClient.from('profiles').update({
+          current_mood: state.selectedMood,
+          current_status: text,
+          status_updated_at: now
+        }).eq('id', state.profile.id);
+
+        await supabaseClient.from('status_logs').insert({
+          profile_id: state.profile.id,
+          mood_emoji: state.selectedMood,
+          status_text: text
+        });
+      } else {
+        state.logs.unshift(newLog);
+        saveDemoData();
+      }
+
+      if (isSupabaseConfigured) state.logs.unshift(newLog);
+      document.getElementById('statusInput').value = '';
+      renderAll();
+      showToast('상태 업데이트 & 날짜별 기록 완료! ⚡');
+    }
+
+    // 프로필·테마 저장
+    async function saveProfileStyle() {
+      const nickname = document.getElementById('nicknameInput').value.trim() || state.profile.nickname;
+      const username = document.getElementById('usernameInput').value.trim() || state.profile.username;
+      const rawTags = document.getElementById('tagsInput').value;
+      const tags = rawTags.split(',').map(t => t.trim()).filter(Boolean).map(t => t.startsWith('#') ? t : `#${t}`);
+      const theme = THEMES[state.selectedTheme] || THEMES.default;
+
+      Object.assign(state.profile, {
+        nickname, username, tags,
+        theme_preset: state.selectedTheme,
+        bg_color: theme.bg,
+        card_color: theme.card,
+        accent_color: theme.accent,
+        font_style: state.selectedFont
+      });
+
+      if (isSupabaseConfigured) {
+        await supabaseClient.from('profiles').update({
+          nickname, username, tags,
+          theme_preset: state.selectedTheme,
+          bg_color: theme.bg,
+          card_color: theme.card,
+          accent_color: theme.accent,
+          font_style: state.selectedFont
+        }).eq('id', state.profile.id);
+      } else {
+        saveDemoData();
+      }
+
+      renderAll();
+      showToast('프로필과 테마가 저장됐어요 🎨');
+    }
+
+    // [생존 장치 2] 방명록 추가
+    async function addGuestbook() {
+      const author = document.getElementById('gbAuthor').value.trim() || '익명';
+      const message = document.getElementById('gbMessage').value.trim();
+      if (!message) return showToast('방명록 내용을 입력해 주세요!');
+
+      const entry = {
+        id: Date.now(),
+        author_name: author,
+        message,
+        sticker: state.selectedSticker,
+        likes_count: 0,
+        created_at: new Date().toISOString()
+      };
+
+      if (isSupabaseConfigured) {
+        const { data } = await supabaseClient.from('guestbook_entries').insert({
+          profile_id: state.profile.id,
+          author_name: author,
+          message,
+          sticker: state.selectedSticker
+        }).select().single();
+        if (data) entry.id = data.id;
+      }
+
+      state.guestbook.unshift(entry);
+      if (!isSupabaseConfigured) saveDemoData();
+
+      document.getElementById('gbMessage').value = '';
+      renderGuestbook();
+      showToast('방명록이 등록됐어요 💌');
+    }
+
+    function likeGuestbook(id) {
+      const item = state.guestbook.find(g => g.id === id);
+      if (!item) return;
+      item.likes_count = (item.likes_count || 0) + 1;
+      if (!isSupabaseConfigured) saveDemoData();
+      renderGuestbook();
+    }
+
+    async function deleteGuestbook(id) {
+      if (isSupabaseConfigured) {
+        await supabaseClient.from('guestbook_entries').delete().eq('id', id);
+      }
+      state.guestbook = state.guestbook.filter(g => g.id !== id);
+      if (!isSupabaseConfigured) saveDemoData();
+      renderGuestbook();
+      showToast('삭제됐어요.');
+    }
+
+    // [생존 장치 3] 인스타·X 링크 복사
+    function copyProfileLink() {
+      const shareUrl = `${window.location.origin}${window.location.pathname}?u=${state.profile.username}`;
+      navigator.clipboard.writeText(shareUrl).then(() => {
+        showToast('내 링크가 복사됐어요! 인스타에 붙여넣기 하세요 🔗');
+      });
+    }
+
+    // [생존 장치 3] 카드 이미지 저장 (스토리 업로드용)
+    async function saveCardImage() {
+      showToast('카드 이미지를 만드는 중... 📸');
+      const card = document.getElementById('captureCard');
+      const canvas = await html2canvas(card, { scale: 2, backgroundColor: null });
+      const link = document.createElement('a');
+      link.download = `moodcard-${state.profile.username}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    }
+
+    init();
+  </script>
+</body>
+</html>
